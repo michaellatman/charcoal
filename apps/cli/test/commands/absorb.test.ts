@@ -504,6 +504,40 @@ function testPlanMismatch(scene: BasicScene): void {
   expect(result.stderr + result.stdout).to.match(/not in the supplied plan/);
 }
 
+function testRefusesWhenRestackBranchIsCheckedOutElsewhere(
+  scene: BasicScene
+): void {
+  buildStackABC(scene);
+  modifyLine({
+    scene,
+    file: 'app.txt',
+    lineIdx: 2,
+    newValue: 'line3-preserved-after-worktree-block',
+  });
+
+  const linkedWorktreePath = path.join(
+    scene.repo.dir,
+    '..',
+    'linked-b-worktree'
+  );
+  scene.repo.runGitCommand(['worktree', 'add', linkedWorktreePath, 'b']);
+
+  const result = runAbsorb(scene, ['--apply']);
+  expect(result.status).to.not.equal(0);
+  expect(result.stderr + result.stdout).to.match(
+    /checked out in another worktree/i
+  );
+  expect(result.stderr + result.stdout).to.include('b is checked out');
+  expect(readFileLines(scene, 'app.txt')[2]).to.equal(
+    'line3-preserved-after-worktree-block'
+  );
+  const status = scene.repo.runGitCommandAndGetOutput([
+    'status',
+    '--porcelain',
+  ]);
+  expect(status).to.match(/app\.txt/);
+}
+
 const scene = new BasicScene();
 
 describe(`(${scene}): absorb routing`, function () {
@@ -559,4 +593,8 @@ describe(`(${scene}): absorb failure modes`, function () {
     testPatchConflict(scene));
   it('rejects when worktree has hunks not in the supplied plan', () =>
     testPlanMismatch(scene));
+  it(
+    'preserves worktree changes when a restack branch is checked out elsewhere',
+    () => testRefusesWhenRestackBranchIsCheckedOutElsewhere(scene)
+  );
 });

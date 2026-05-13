@@ -42,6 +42,8 @@ export function applyAbsorbPlan(opts: {
   }
 
   const order = sortByStackPosition(hunksByBranch, plan.stack);
+  const toRestack = branchesToRestackAfterAbsorb(order[0], context);
+  assertBranchesAreAvailableForAbsorb([...order, ...toRestack]);
   const tmpDir = tmp.dirSync({ unsafeCleanup: true });
   try {
     runGitCommand({
@@ -56,7 +58,7 @@ export function applyAbsorbPlan(opts: {
       tmpDir: tmpDir.name,
       context,
     });
-    const toRestack = restackAfterAbsorb(order[0], context);
+    restackBranches(toRestack, context);
 
     context.engine.checkoutBranch(plan.currentBranch);
     reapplySkippedHunks({
@@ -179,13 +181,77 @@ function applyPatchOrThrow(patchPath: string, branch: string): void {
   }
 }
 
-function restackAfterAbsorb(earliest: string, context: TContext): string[] {
-  const toRestack = context.engine.getRelativeStack(
-    earliest,
-    SCOPE.UPSTACK_EXCLUSIVE
+function branchesToRestackAfterAbsorb(
+  earliest: string,
+  context: TContext
+): string[] {
+  return context.engine.getRelativeStack(earliest, SCOPE.UPSTACK_EXCLUSIVE);
+}
+
+function assertBranchesAreAvailableForAbsorb(branches: string[]): void {
+  const currentWorktreePath = runGitCommand({
+    args: ['rev-parse', '--show-toplevel'],
+    onError: 'throw',
+    resource: 'absorbCurrentWorktreePath',
+  });
+  const worktrees = parseWorktreeList(
+    runGitCommand({
+      args: ['worktree', 'list', '--porcelain'],
+      onError: 'throw',
+      resource: 'absorbWorktreeList',
+    })
   );
-  restackBranches(toRestack, context);
-  return toRestack;
+  const requiredBranches = new Set(branches);
+  const blocked = worktrees.filter(
+    ({ path: worktreePath, branch }) =>
+      worktreePath !== currentWorktreePath &&
+      branch !== undefined &&
+      requiredBranches.has(branch)
+  );
+
+  if (blocked.length === 0) return;
+
+  throw new ExitFailedError(
+    [
+      'Refusing to apply: absorb needs to rewrite branch(es) checked out in another worktree.',
+      ...blocked.map(
+        ({ path: worktreePath, branch }) =>
+          `  - ${branch} is checked out at ${worktreePath}`
+      ),
+      'Switch or remove those worktrees, then rerun gt absorb. Your working tree changes were left untouched.',
+    ].join('\n')
+  );
+}
+
+function parseWorktreeList(output: string): {
+  path: string;
+  branch: string | undefined;
+}[] {
+  const worktrees: { path: string; branch: string | undefined }[] = [];
+  let currentPath: string | undefined;
+  let currentBranch: string | undefined;
+
+  for (const line of `${output}\n`.split('\n')) {
+    if (line.length === 0) {
+      if (currentPath) {
+        worktrees.push({ path: currentPath, branch: currentBranch });
+      }
+      currentPath = undefined;
+      currentBranch = undefined;
+      continue;
+    }
+
+    if (line.startsWith('worktree ')) {
+      currentPath = line.slice('worktree '.length);
+      continue;
+    }
+
+    if (line.startsWith('branch refs/heads/')) {
+      currentBranch = line.slice('branch refs/heads/'.length);
+    }
+  }
+
+  return worktrees;
 }
 
 function reapplySkippedHunks(opts: {

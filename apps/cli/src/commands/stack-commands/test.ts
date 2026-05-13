@@ -3,7 +3,7 @@ import { testStack } from '../../actions/test';
 import { SCOPE } from '../../lib/engine/scope_spec';
 import { graphite } from '../../lib/runner';
 
-const args = {
+export const args = {
   command: {
     describe: `The command you'd like to run on each branch of your stack.`,
     demandOption: true,
@@ -20,7 +20,7 @@ const args = {
     type: 'boolean',
   },
 } as const;
-type argsT = yargs.Arguments<yargs.InferredOptionTypes<typeof args>>;
+export type argsT = yargs.Arguments<yargs.InferredOptionTypes<typeof args>>;
 
 export const command = 'test <command>';
 export const canonical = 'stack test';

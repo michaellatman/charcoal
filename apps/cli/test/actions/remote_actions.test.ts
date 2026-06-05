@@ -1,4 +1,5 @@
 import { expect, use } from 'chai';
+import path from 'path';
 import { syncAction } from '../../src/actions/sync/sync';
 import { composeGit } from '../../src/lib/git/git';
 import { CloneScene } from '../lib/scenes/clone_scene';
@@ -67,6 +68,90 @@ for (const scene of [new CloneScene()]) {
       expect(scene.repo.getRef('refs/heads/main')).to.equal(
         scene.originRepo.getRef('refs/heads/main')
       );
+    });
+
+    it('can noop sync from a secondary worktree when trunk is checked out elsewhere', () => {
+      const linkedWorktreePath = path.join(
+        scene.repo.dir,
+        '..',
+        `${path.basename(scene.repo.dir)}-feature-worktree`
+      );
+      scene.repo.runCliCommand([`repo`, `github`, `--no-enable`]);
+      scene.repo.runGitCommand([`branch`, `feature`]);
+      scene.repo.runGitCommand([
+        `worktree`,
+        `add`,
+        linkedWorktreePath,
+        `feature`,
+      ]);
+
+      try {
+        expect(() =>
+          scene.repo.runCliCommand(
+            [`repo`, `sync`, `--no-interactive`, `--no-delete`],
+            { cwd: linkedWorktreePath }
+          )
+        ).to.not.throw();
+        expect(scene.repo.currentBranchName()).to.equal('main');
+        expect(
+          scene.repo.runGitCommandAndGetOutput([
+            `-C`,
+            linkedWorktreePath,
+            `branch`,
+            `--show-current`,
+          ])
+        ).to.equal('feature');
+      } finally {
+        scene.repo.runGitCommand([
+          `worktree`,
+          `remove`,
+          `--force`,
+          linkedWorktreePath,
+        ]);
+      }
+    });
+
+    it('can pull trunk from remote while invoked in a secondary worktree', () => {
+      const linkedWorktreePath = path.join(
+        scene.repo.dir,
+        '..',
+        `${path.basename(scene.repo.dir)}-feature-worktree`
+      );
+      scene.repo.runCliCommand([`repo`, `github`, `--no-enable`]);
+      scene.repo.runGitCommand([`branch`, `feature`]);
+      scene.repo.runGitCommand([
+        `worktree`,
+        `add`,
+        linkedWorktreePath,
+        `feature`,
+      ]);
+      scene.originRepo.createChangeAndCommit('remote change');
+
+      try {
+        scene.repo.runCliCommand(
+          [`repo`, `sync`, `--no-interactive`, `--no-delete`],
+          { cwd: linkedWorktreePath }
+        );
+        expect(scene.repo.getRef('refs/heads/main')).to.equal(
+          scene.originRepo.getRef('refs/heads/main')
+        );
+        expect(scene.repo.currentBranchName()).to.equal('main');
+        expect(
+          scene.repo.runGitCommandAndGetOutput([
+            `-C`,
+            linkedWorktreePath,
+            `branch`,
+            `--show-current`,
+          ])
+        ).to.equal('feature');
+      } finally {
+        scene.repo.runGitCommand([
+          `worktree`,
+          `remove`,
+          `--force`,
+          linkedWorktreePath,
+        ]);
+      }
     });
 
     it('errors if trunk diverges from remote and force is false', async () => {

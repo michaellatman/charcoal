@@ -16,9 +16,10 @@ export function mixedReset(sha?: string): void {
   });
 }
 
-export function hardReset(sha?: string): void {
+export function hardReset(sha?: string, cwd?: string): void {
   runGitCommand({
     args: [`reset`, `-q`, `--hard`, ...(sha ? [sha] : [])],
+    options: cwd ? { cwd } : undefined,
     onError: 'throw',
     resource: 'hardReset',
   });

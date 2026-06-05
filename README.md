@@ -38,6 +38,10 @@ Right now, the Graphite Docs are more or less in sync with the features availabl
 
 As Graphite continues to develop their private version of the CLI, however, these will become out of sync. Ideally we can add our own open source docs to accompany this project.
 
+### Worktrees
+
+`gt repo sync` is worktree-aware. If the trunk branch is checked out in another linked worktree, Charcoal synchronizes trunk through that worktree and leaves the invoking worktree on its current branch. Charcoal refuses to mutate the trunk-owning worktree if it has tracked changes.
+
 ## Contributing
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md)

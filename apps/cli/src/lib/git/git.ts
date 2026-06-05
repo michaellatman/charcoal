@@ -4,6 +4,7 @@ import {
   forceCheckoutNewBranch,
   forceCreateBranch,
   getCurrentBranchName,
+  getWorktreePathForBranch,
   moveBranch,
   switchBranch,
 } from './branch_ops';
@@ -67,6 +68,7 @@ function composeGitInternal() {
     getFilesChanged,
     getStatus,
     getCurrentBranchName,
+    getWorktreePathForBranch,
     moveBranch,
     deleteBranch,
     switchBranch,

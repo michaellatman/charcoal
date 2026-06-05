@@ -202,6 +202,30 @@ export function composeEngine({
     return cache.currentBranch;
   };
 
+  const runInTrunkWorktree = <T>(
+    operation: (worktreePath?: string) => T
+  ): T => {
+    const currentBranchName = getCurrentBranchOrThrow();
+    const trunkName = assertTrunk();
+    const trunkWorktreePath = git.getWorktreePathForBranch(trunkName);
+
+    if (currentBranchName !== trunkName && trunkWorktreePath) {
+      if (git.trackedUncommittedChanges(trunkWorktreePath)) {
+        throw new PreconditionsFailedError(
+          `Trunk ${trunkName} is checked out with tracked changes at ${trunkWorktreePath}. Please resolve them and retry.`
+        );
+      }
+      return operation(trunkWorktreePath);
+    }
+
+    try {
+      git.switchBranch(trunkName);
+      return operation();
+    } finally {
+      git.switchBranch(currentBranchName);
+    }
+  };
+
   const assertBranchIsValidOrTrunkAndGetMeta = (branchName: string) => {
     assertBranch(branchName);
     const meta = cache.branches[branchName];
@@ -914,45 +938,35 @@ export function composeEngine({
     },
     pullTrunk: () => {
       git.pruneRemote(remote);
-      const currentBranchName = getCurrentBranchOrThrow();
       const trunkName = assertTrunk();
       const oldTrunkCachedMeta = cache.branches[trunkName];
-      try {
-        git.switchBranch(trunkName);
-        const result = git.pullBranch(remote, trunkName);
-        if (result === 'CONFLICT') {
-          git.switchBranch(currentBranchName);
-          return 'PULL_CONFLICT';
-        }
-        const newTrunkRevision = git.getShaOrThrow(trunkName);
-        cache.branches[trunkName] = {
-          ...oldTrunkCachedMeta,
-          branchRevision: newTrunkRevision,
-        };
-        return oldTrunkCachedMeta.branchRevision === newTrunkRevision
-          ? 'PULL_UNNEEDED'
-          : 'PULL_DONE';
-      } finally {
-        git.switchBranch(currentBranchName);
+      const result = runInTrunkWorktree((worktreePath) =>
+        git.pullBranch(remote, trunkName, worktreePath)
+      );
+      if (result === 'CONFLICT') {
+        return 'PULL_CONFLICT';
       }
+      const newTrunkRevision = git.getShaOrThrow(trunkName);
+      cache.branches[trunkName] = {
+        ...oldTrunkCachedMeta,
+        branchRevision: newTrunkRevision,
+      };
+      return oldTrunkCachedMeta.branchRevision === newTrunkRevision
+        ? 'PULL_UNNEEDED'
+        : 'PULL_DONE';
     },
     hardReset: git.hardReset,
     resetTrunkToRemote: () => {
-      const currentBranchName = getCurrentBranchOrThrow();
       const trunkName = assertTrunk();
       const oldTrunkCachedMeta = cache.branches[trunkName];
-
-      try {
-        git.switchBranch(trunkName);
+      runInTrunkWorktree((worktreePath) => {
         const remoteTrunkRevision = git.getShaOrThrow(`${remote}/${trunkName}`);
-        git.hardReset(remoteTrunkRevision);
+        git.hardReset(remoteTrunkRevision, worktreePath);
         cache.branches[trunkName] = {
           ...oldTrunkCachedMeta,
           branchRevision: remoteTrunkRevision,
         };
-      } finally {
-        git.switchBranch(currentBranchName);
-      }
+      });
     },
     clean: git.clean,
     fetchBranch: (branchName: string, parentBranchName: string) => {

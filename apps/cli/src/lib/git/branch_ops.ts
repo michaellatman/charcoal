@@ -10,6 +10,28 @@ export function getCurrentBranchName(): string | undefined {
   return branchName.length > 0 ? branchName : undefined;
 }
 
+export function getWorktreePathForBranch(
+  branchName: string
+): string | undefined {
+  const records = runGitCommand({
+    args: [`worktree`, `list`, `--porcelain`, `-z`],
+    options: { noTrim: true },
+    onError: 'throw',
+    resource: 'getWorktreePathForBranch',
+  }).split('\0\0');
+
+  for (const record of records) {
+    const fields = record.split('\0');
+    if (fields.includes(`branch refs/heads/${branchName}`)) {
+      return fields
+        .find((field) => field.startsWith('worktree '))
+        ?.slice('worktree '.length);
+    }
+  }
+
+  return undefined;
+}
+
 export function moveBranch(newName: string): void {
   runGitCommand({
     args: [`branch`, `-m`, newName],
